@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -93,6 +93,8 @@ internal sealed class FileExplorerStarter : Form
     private readonly Button togglePreview = new Button();
     private readonly Button openExplorer = new Button();
     private readonly ComboBox themeSelector = new ComboBox();
+    private readonly ComboBox tabColorSelector = new ComboBox();
+    private int tabColorIndex;
     private readonly TextBox edefterTemplateFolderBox = new TextBox();
     private readonly ComboBox historyRetentionCountSelector = new ComboBox();
     private readonly ComboBox historyRetentionUnitSelector = new ComboBox();
@@ -1119,6 +1121,8 @@ internal sealed class FileExplorerStarter : Form
             TreeNode hitNode = folderTree.GetNodeAt(e.Location);
             folderTreeContextTarget = hitNode == null ? null : new Entry(hitNode.Text, hitNode.Tag as string);
         };
+        AddCommonNewMenu(folderTreeMenu, () => folderTreeContextTarget != null && Directory.Exists(folderTreeContextTarget.FullPath) ? folderTreeContextTarget.FullPath : currentPath);
+        ApplyCommonMenuIcons(folderTreeMenu);
         folderTree.ContextMenuStrip = folderTreeMenu;
         folderTree.KeyDown += (s, e) =>
         {
@@ -3461,9 +3465,7 @@ internal sealed class FileExplorerStarter : Form
         groupMenu.DropDownItems.Add("Gruplandırma yok").Enabled = false;
         var undoMenu = new ToolStripMenuItem("Geri Al Taşı");
         var newMenu = new ToolStripMenuItem("Yeni");
-        var newFolder = new ToolStripMenuItem("Klasör");
-        newFolder.Click += (s, e) => CreateFolderIn(pane.CurrentPath);
-        newMenu.DropDownItems.Add(newFolder);
+        newMenu.DropDownItems.Add("Yükleniyor...");
         var manageMenu = new ToolStripMenuItem("Düzenle ve yönet");
         manageMenu.DropDownItems.AddRange(new ToolStripItem[] { rename, delete, undoDelete });
         var fileTasks = new ToolStripMenuItem("Dosya işlemleri");
@@ -3522,6 +3524,7 @@ internal sealed class FileExplorerStarter : Form
         fileMenu.Opening += (s, e) =>
         {
             if (pane.ShowingComputerDrives) { e.Cancel = true; return; }
+            PopulateShellNewMenu(newMenu, pane.CurrentPath);
             string[] selected = GetTransferSelectedPaths(pane);
             bool hasSelection = selected.Length > 0;
             openFile.Enabled = selected.Any(File.Exists);
@@ -3641,6 +3644,8 @@ internal sealed class FileExplorerStarter : Form
         };
         cutFolder.Click += (s, e) => SetTransferFolderClipboard(pane, true);
         copyFolder.Click += (s, e) => SetTransferFolderClipboard(pane, false);
+        AddCommonNewMenu(folderMenu, () => { var entry = pane.FolderList.SelectedItem as Entry; return entry != null && Directory.Exists(entry.FullPath) ? entry.FullPath : pane.CurrentPath; });
+        ApplyCommonMenuIcons(folderMenu);
         pane.FolderList.ContextMenuStrip = folderMenu;
     }
 
@@ -6751,7 +6756,7 @@ internal sealed class FileExplorerStarter : Form
         foreach (TabPage page in tabs.TabPages) page.BackColor = colors.Base;
     }
 
-    private static void StyleTabs(TabControl control)
+    private void StyleTabs(TabControl control)
     {
         control.DrawMode = TabDrawMode.OwnerDrawFixed;
         control.SizeMode = TabSizeMode.Normal;
@@ -6767,9 +6772,10 @@ internal sealed class FileExplorerStarter : Form
             if (bounds.Width <= 2 || bounds.Height <= 2) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             int diameter = Math.Min(bounds.Height, bounds.Width);
+            Color selectedColor = GetTabColor(tabColorIndex);
             using (var path = new GraphicsPath())
-            using (var fill = new SolidBrush(selected ? Color.FromArgb(47, 111, 196) : Color.FromArgb(228, 235, 243)))
-            using (var border = new Pen(selected ? Color.FromArgb(35, 91, 164) : Color.FromArgb(193, 207, 224)))
+            using (var fill = new SolidBrush(selected ? selectedColor : Color.FromArgb(228, 235, 243)))
+            using (var border = new Pen(selected ? ControlPaint.Dark(selectedColor) : Color.FromArgb(193, 207, 224)))
             using (var font = new Font(tabs.Font, selected ? FontStyle.Bold : FontStyle.Regular))
             {
                 path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 90, 180);
@@ -6783,6 +6789,23 @@ internal sealed class FileExplorerStarter : Form
             }
         };
         control.SelectedIndexChanged += (sender, e) => control.Invalidate();
+    }
+
+    private static Color GetTabColor(int index)
+    {
+        Color[] colors = { Color.FromArgb(47, 111, 196), Color.FromArgb(0, 120, 120),
+            Color.FromArgb(171, 72, 25), Color.FromArgb(170, 45, 105),
+            Color.FromArgb(104, 64, 155), Color.FromArgb(45, 115, 66), Color.FromArgb(62, 67, 77) };
+        return colors[index >= 0 && index < colors.Length ? index : 0];
+    }
+
+    private void RefreshTabColors(Control parent)
+    {
+        foreach (Control control in parent.Controls)
+        {
+            if (control is TabControl) control.Invalidate();
+            RefreshTabColors(control);
+        }
     }
 
     private void ApplyThemeToControls(Control parent, ThemeColors colors)
@@ -10251,7 +10274,7 @@ internal sealed class FileExplorerStarter : Form
             Location = new Point(28, 20),
             Font = new Font("Segoe UI Semibold", 15F)
         };
-        var themeLabel = new Label { Text = "Zemin rengi / tema", AutoSize = true, Location = new Point(30, 67) };
+        var themeLabel = new Label { Text = "Program teması", AutoSize = true, Location = new Point(30, 67) };
         themeSelector.DropDownStyle = ComboBoxStyle.DropDownList;
         themeSelector.SetBounds(30, 91, 190, 30);
         themeSelector.Items.AddRange(new object[]
@@ -10265,6 +10288,19 @@ internal sealed class FileExplorerStarter : Form
             ApplyTheme();
         };
         actionTooltips.SetToolTip(themeSelector, "Programın renk temasını seçin");
+        var tabColorLabel = new Label { Text = "Seçili sekme rengi", AutoSize = true, Location = new Point(245, 67) };
+        tabColorSelector.DropDownStyle = ComboBoxStyle.DropDownList;
+        tabColorSelector.SetBounds(245, 91, 190, 30);
+        tabColorSelector.Items.AddRange(new object[] { "Mavi", "Turkuaz", "Kavuniçi", "Pembe", "Mor", "Yeşil", "Antrasit" });
+        string tabColorFile = ComputerSettingPath("tab-color.txt");
+        try { int saved; if (File.Exists(tabColorFile) && Int32.TryParse(File.ReadAllText(tabColorFile).Trim(), out saved) && saved >= 0 && saved < tabColorSelector.Items.Count) tabColorIndex = saved; } catch { }
+        tabColorSelector.SelectedIndex = tabColorIndex;
+        tabColorSelector.SelectedIndexChanged += (s, e) =>
+        {
+            tabColorIndex = tabColorSelector.SelectedIndex;
+            try { Directory.CreateDirectory(Path.GetDirectoryName(tabColorFile)); File.WriteAllText(tabColorFile, tabColorIndex.ToString(CultureInfo.InvariantCulture)); } catch { }
+            RefreshTabColors(this);
+        };
 
         var closeGroup = new GroupBox
         {
@@ -10783,6 +10819,8 @@ internal sealed class FileExplorerStarter : Form
         content.Controls.Add(heading);
         content.Controls.Add(themeLabel);
         content.Controls.Add(themeSelector);
+        content.Controls.Add(tabColorLabel);
+        content.Controls.Add(tabColorSelector);
         content.Controls.Add(closeGroup);
         content.Controls.Add(minimizeAfterOpeningFileOption);
         content.Controls.Add(keepOnTopOption);
@@ -13018,6 +13056,8 @@ internal sealed class FileExplorerStarter : Form
             Entry selected = GetSelectedEntry(list);
             if (selected != null && File.Exists(selected.FullPath)) ShareWithWhatsAppSafeFileName(selected.FullPath);
         };
+        AddCommonNewMenu(menu, () => { Entry entry = GetSelectedEntry(list); return entry != null ? (Directory.Exists(entry.FullPath) ? entry.FullPath : Path.GetDirectoryName(entry.FullPath)) : null; });
+        ApplyCommonMenuIcons(menu);
         SetContextMenuTooltips(menu.Items);
         list.ContextMenuStrip = menu;
         ConfigureFileListKeyboard(list,
@@ -13203,6 +13243,8 @@ internal sealed class FileExplorerStarter : Form
         };
         createFolder.Click += (s, e) => CreateFolderIn(contextTarget != null && Directory.Exists(contextTarget.FullPath)
             ? contextTarget.FullPath : currentPath);
+        AddCommonNewMenu(menu, () => contextTarget != null && Directory.Exists(contextTarget.FullPath) ? contextTarget.FullPath : currentPath);
+        ApplyCommonMenuIcons(menu);
         list.ContextMenuStrip = menu;
     }
 
@@ -13404,6 +13446,7 @@ internal sealed class FileExplorerStarter : Form
         SetMenuGlyph(extractChooseFolder, "\uE8B7");
         SetMenuGlyph(compressionMenu, "\uE7B8");
         SetMenuGlyph(openExplorerItem, "\uE8B7");
+        SetMenuGlyph(pasteInEmptyArea, "\uE77F");
         SetContextMenuTooltips(menu.Items);
         list.MouseDown += (s, e) =>
         {
@@ -13432,7 +13475,8 @@ internal sealed class FileExplorerStarter : Form
             actionBarHost.Visible = hasTarget;
             pasteInEmptyArea.Visible = !hasTarget;
             openFile.Visible = openWith.Visible = preview.Visible = clipboardMenu.Visible = manageMenu.Visible = fileTasksMenu.Visible = whatsappSafeShare.Visible = compressionMenu.Visible = hasTarget;
-            viewMenu.Visible = sortMenu.Visible = groupMenu.Visible = newMenu.Visible = !hasTarget;
+            viewMenu.Visible = sortMenu.Visible = groupMenu.Visible = !hasTarget;
+            newMenu.Visible = true;
             if (hasTarget && contextRow.ImageIndex >= 0 && list.SmallImageList != null && contextRow.ImageIndex < list.SmallImageList.Images.Count)
                 openFile.Image = list.SmallImageList.Images[contextRow.ImageIndex];
             openWith.Enabled = selected != null && File.Exists(selected.FullPath);
@@ -13474,7 +13518,7 @@ internal sealed class FileExplorerStarter : Form
             cutButton.Enabled = cut.Enabled;
             copyButton.Enabled = copy.Enabled;
             shareButton.Enabled = selected != null && (File.Exists(selected.FullPath) || Directory.Exists(selected.FullPath));
-            PopulateShellNewMenu(newMenu);
+            PopulateShellNewMenu(newMenu, currentPath);
             SetContextMenuTooltips(newMenu.DropDownItems);
             try { paste.Enabled = Clipboard.GetFileDropList().Count > 0 ||
                 (!String.IsNullOrWhiteSpace(pendingFolderClipboardPath) && Directory.Exists(pendingFolderClipboardPath)); }
@@ -14454,17 +14498,44 @@ internal sealed class FileExplorerStarter : Form
         try { if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value); } catch { }
     }
 
-    private void PopulateShellNewMenu(ToolStripMenuItem newMenu)
+    private void AddCommonNewMenu(ContextMenuStrip menu, Func<string> targetDirectory)
+    {
+        var item = new ToolStripMenuItem("Yeni");
+        menu.Items.Add(item);
+        menu.Opening += (s, e) =>
+        {
+            string directory = targetDirectory();
+            item.Enabled = !String.IsNullOrWhiteSpace(directory) && Directory.Exists(directory);
+            if (item.Enabled) PopulateShellNewMenu(item, directory);
+        };
+    }
+
+    private void ApplyCommonMenuIcons(ContextMenuStrip menu)
+    {
+        foreach (ToolStripItem item in menu.Items)
+        {
+            var entry = item as ToolStripMenuItem;
+            if (entry == null) continue;
+            string glyph = entry.Text == "Kes" ? "\uE8C6" : entry.Text == "Kopyala" ? "\uE8C8" :
+                entry.Text == "Yapıştır" || entry.Text == "Buraya yapıştır" ? "\uE77F" :
+                entry.Text == "Sil" ? "\uE74D" : entry.Text == "Yeni" ? "\uE710" :
+                entry.Text == "Yeniden adlandır" || entry.Text == "Değiştir..." ? "\uE8AC" :
+                entry.Text == "Windows Explorer ile Aç" ? "\uE8B7" : null;
+            if (glyph != null) SetMenuGlyph(entry, glyph);
+        }
+    }
+
+    private void PopulateShellNewMenu(ToolStripMenuItem newMenu, string directory)
     {
         newMenu.DropDownItems.Clear();
         var folderItem = new ToolStripMenuItem("Klasör");
-        folderItem.Click += (s, e) => CreateFolderIn(currentPath);
+        folderItem.Click += (s, e) => CreateFolderIn(directory);
         newMenu.DropDownItems.Add(folderItem);
         newMenu.DropDownItems.Add(new ToolStripSeparator());
         foreach (ShellNewTemplate template in GetShellNewTemplates())
         {
             var item = new ToolStripMenuItem(template.DisplayName) { Tag = template };
-            item.Click += (s, e) => CreateShellNewFile((ShellNewTemplate)((ToolStripMenuItem)s).Tag);
+            item.Click += (s, e) => CreateShellNewFile((ShellNewTemplate)((ToolStripMenuItem)s).Tag, directory);
             newMenu.DropDownItems.Add(item);
         }
         if (newMenu.DropDownItems.Count == 2)
@@ -14531,9 +14602,9 @@ internal sealed class FileExplorerStarter : Form
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    private void CreateShellNewFile(ShellNewTemplate template)
+    private void CreateShellNewFile(ShellNewTemplate template, string directory)
     {
-        if (template == null || !Directory.Exists(currentPath)) return;
+        if (template == null || !Directory.Exists(directory)) return;
         string suggestedName = template.BuiltInKind == "word" ? "Yeni Word Belgesi.docx" :
             template.BuiltInKind == "excel" ? "Yeni Excel Çalışma Kitabı.xlsx" :
             "Yeni " + template.Extension.TrimStart('.').ToUpper(CultureInfo.CurrentCulture) + template.Extension;
@@ -14547,7 +14618,7 @@ internal sealed class FileExplorerStarter : Form
                 return;
             }
             if (Path.GetExtension(name).Length == 0) name += template.Extension;
-            string destination = Path.Combine(currentPath, name);
+            string destination = Path.Combine(directory, name);
             if (File.Exists(destination) || Directory.Exists(destination))
             {
                 MessageBox.Show(this, "Bu adla bir dosya veya klasör zaten var.", "Yeni dosya", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -14560,7 +14631,9 @@ internal sealed class FileExplorerStarter : Form
                 else if (!String.IsNullOrWhiteSpace(template.TemplatePath)) File.Copy(template.TemplatePath, destination);
                 else if (template.Data != null) File.WriteAllBytes(destination, template.Data);
                 else File.WriteAllBytes(destination, new byte[0]);
-                Navigate(currentPath, null, destination, false);
+                if (String.Equals(currentPath, directory, StringComparison.OrdinalIgnoreCase)) Navigate(currentPath, null, destination, false);
+                foreach (TransferPaneState pane in new[] { transferLeftPane, transferRightPane })
+                    if (pane != null && String.Equals(pane.CurrentPath, directory, StringComparison.OrdinalIgnoreCase)) TransferNavigate(pane, pane.CurrentPath);
                 status.Text = "Yeni dosya oluşturuldu: " + name;
             }
             catch (Exception ex)
