@@ -796,6 +796,7 @@ internal sealed class FileExplorerStarter : Form
         developmentPage = new TabPage("Geliştirme");
         var settingsPage = new TabPage("Ayarlar");
         tabs.Dock = DockStyle.Fill;
+        StyleTabs(tabs);
         tabs.TabPages.Add(explorerPage);
         tabs.TabPages.Add(shortcutsPage);
         tabs.TabPages.Add(historyPage);
@@ -6064,7 +6065,7 @@ internal sealed class FileExplorerStarter : Form
         try
         {
             int value;
-            if (File.Exists(themeFile) && Int32.TryParse(File.ReadAllText(themeFile).Trim(), out value) && value >= 0 && value <= 5)
+            if (File.Exists(themeFile) && Int32.TryParse(File.ReadAllText(themeFile).Trim(), out value) && value >= 0 && value <= 7)
                 return value;
         }
         catch { }
@@ -6750,6 +6751,40 @@ internal sealed class FileExplorerStarter : Form
         foreach (TabPage page in tabs.TabPages) page.BackColor = colors.Base;
     }
 
+    private static void StyleTabs(TabControl control)
+    {
+        control.DrawMode = TabDrawMode.OwnerDrawFixed;
+        control.SizeMode = TabSizeMode.Normal;
+        control.Padding = new Point(10, 3);
+        control.ItemSize = new Size(0, 24);
+        control.DrawItem += (sender, e) =>
+        {
+            var tabs = (TabControl)sender;
+            if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
+            bool selected = e.Index == tabs.SelectedIndex;
+            Rectangle bounds = tabs.GetTabRect(e.Index);
+            bounds.Inflate(-2, -3);
+            if (bounds.Width <= 2 || bounds.Height <= 2) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int diameter = Math.Min(bounds.Height, bounds.Width);
+            using (var path = new GraphicsPath())
+            using (var fill = new SolidBrush(selected ? Color.FromArgb(47, 111, 196) : Color.FromArgb(228, 235, 243)))
+            using (var border = new Pen(selected ? Color.FromArgb(35, 91, 164) : Color.FromArgb(193, 207, 224)))
+            using (var font = new Font(tabs.Font, selected ? FontStyle.Bold : FontStyle.Regular))
+            {
+                path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 90, 180);
+                path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 180);
+                path.CloseFigure();
+                e.Graphics.FillPath(fill, path);
+                e.Graphics.DrawPath(border, path);
+                TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, font, bounds,
+                    selected ? Color.White : Color.FromArgb(30, 52, 79),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            }
+        };
+        control.SelectedIndexChanged += (sender, e) => control.Invalidate();
+    }
+
     private void ApplyThemeToControls(Control parent, ThemeColors colors)
     {
         foreach (Control control in parent.Controls)
@@ -6848,6 +6883,14 @@ internal sealed class FileExplorerStarter : Form
                 return new ThemeColors(Color.FromArgb(224, 248, 246), Color.FromArgb(242, 255, 253),
                     Color.FromArgb(174, 221, 215), Color.FromArgb(198, 244, 236), Color.FromArgb(84, 171, 157),
                     Color.FromArgb(18, 66, 62), Color.FromArgb(57, 119, 111));
+            if (index == 6)
+                return new ThemeColors(Color.FromArgb(255, 211, 168), Color.FromArgb(255, 249, 240),
+                    Color.FromArgb(241, 193, 151), Color.FromArgb(255, 214, 176), Color.FromArgb(189, 112, 57),
+                    Color.FromArgb(76, 40, 19), Color.FromArgb(120, 72, 39));
+            if (index == 7)
+                return new ThemeColors(Color.FromArgb(248, 201, 219), Color.FromArgb(255, 249, 251),
+                    Color.FromArgb(237, 193, 210), Color.FromArgb(255, 214, 229), Color.FromArgb(190, 105, 138),
+                    Color.FromArgb(78, 33, 51), Color.FromArgb(128, 71, 95));
             return new ThemeColors(Color.FromArgb(246, 248, 251), Color.White,
                 Color.FromArgb(226, 231, 238), Color.FromArgb(239, 245, 255), Color.FromArgb(202, 212, 225),
                 Color.FromArgb(38, 51, 70), Color.FromArgb(82, 94, 112));
@@ -7032,6 +7075,7 @@ internal sealed class FileExplorerStarter : Form
     {
         page.BackColor = Color.FromArgb(244, 247, 251);
         var mediaTabs = new TabControl { Dock = DockStyle.Fill };
+        StyleTabs(mediaTabs);
         var newsPage = new TabPage("Haber başlıkları") { BackColor = Color.White };
         var worldNewsPage = new TabPage("Yabancı haberler") { BackColor = Color.White };
         var sitesPage = new TabPage("Siteler") { BackColor = Color.FromArgb(244, 247, 251) };
@@ -8495,6 +8539,7 @@ internal sealed class FileExplorerStarter : Form
         explorerWorkspace.Dock = DockStyle.Fill;
         var tabStrip = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = Color.FromArgb(246, 248, 251) };
         folderTabs.Dock = DockStyle.Fill;
+        StyleTabs(folderTabs);
         folderTabs.HotTrack = true;
         folderTabs.SizeMode = TabSizeMode.Normal;
         folderTabs.AllowDrop = true;
@@ -10206,12 +10251,12 @@ internal sealed class FileExplorerStarter : Form
             Location = new Point(28, 20),
             Font = new Font("Segoe UI Semibold", 15F)
         };
-        var themeLabel = new Label { Text = "Tema", AutoSize = true, Location = new Point(30, 67) };
+        var themeLabel = new Label { Text = "Zemin rengi / tema", AutoSize = true, Location = new Point(30, 67) };
         themeSelector.DropDownStyle = ComboBoxStyle.DropDownList;
         themeSelector.SetBounds(30, 91, 190, 30);
         themeSelector.Items.AddRange(new object[]
         {
-            "Mavi tema", "Yeşil tema", "Siyah tema", "Mor gece", "Mercan", "Turkuaz"
+            "Mavi tema", "Yeşil tema", "Siyah tema", "Mor gece", "Mercan", "Turkuaz", "Kavuniçi", "Pembe"
         });
         themeSelector.SelectedIndex = LoadThemeIndex();
         themeSelector.SelectedIndexChanged += (s, e) =>
