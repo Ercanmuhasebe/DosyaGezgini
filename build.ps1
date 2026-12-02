@@ -19,6 +19,9 @@ $root = $PSScriptRoot
 $sourcePath = Join-Path $root 'src\FileExplorerStarter.cs'
 $updaterSourcePath = Join-Path $root 'src\UpdateInstaller.cs'
 $pdfSharpPath = Join-Path $root 'vendor\PdfSharp-gdi.dll'
+$webCorePath = Join-Path $root 'vendor\Microsoft.Web.WebView2.Core.dll'
+$webFormsPath = Join-Path $root 'vendor\Microsoft.Web.WebView2.WinForms.dll'
+$webLoaderPath = Join-Path $root 'vendor\WebView2Loader.dll'
 $manifestPath = Join-Path $root 'src\longpath.manifest'
 $iconPath = Join-Path $root 'src\DosyaGezgini.ico'
 $argosPath = Join-Path $root 'src\argos_translate.py'
@@ -32,6 +35,7 @@ $requiredFiles = @(
     $sourcePath,
     $updaterSourcePath,
     $pdfSharpPath,
+    $webCorePath, $webFormsPath, $webLoaderPath,
     $manifestPath,
     $iconPath,
     $argosPath,
@@ -85,6 +89,8 @@ $compilerArguments = @(
     "/win32manifest:$manifestPath",
     "/win32icon:$iconPath",
     "/reference:$pdfSharpFullPath",
+    "/reference:$webCorePath",
+    "/reference:$webFormsPath",
     '/reference:System.IO.Compression.dll',
     '/reference:System.IO.Compression.FileSystem.dll',
     '/reference:System.Security.dll',
@@ -94,6 +100,9 @@ $compilerArguments = @(
     "/resource:$yevmiyeFullPath,DosyaGezgini.yevmiye.xslt",
     "/resource:$argosFullPath,DosyaGezgini.argos_translate.py",
     "/resource:$pdfSharpFullPath,PdfSharp-gdi.dll",
+    "/resource:$webCorePath,Microsoft.Web.WebView2.Core.dll",
+    "/resource:$webFormsPath,Microsoft.Web.WebView2.WinForms.dll",
+    "/resource:$webLoaderPath,WebView2Loader.dll",
     "/resource:$frameworkDirectory\System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.dll",
     "/resource:$frameworkDirectory\System.Runtime.InteropServices.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll",
     $buildSourcePath
