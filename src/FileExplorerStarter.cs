@@ -1526,7 +1526,7 @@ internal sealed class FileExplorerStarter : Form
         Controls.Add(top);
         var versionLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Right | AnchorStyles.Bottom,
             ForeColor = Color.RoyalBlue, BackColor = Color.White, Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            Text = "v" + Assembly.GetExecutingAssembly().GetName().Version.ToString() };
+            Text = "v" + CurrentAppVersion };
         status.Controls.Add(versionLabel);
         Action placeVersion = () => versionLabel.Location = new Point(Math.Max(0, status.ClientSize.Width - versionLabel.Width - 12), 6);
         status.Resize += (s, e) => placeVersion();
