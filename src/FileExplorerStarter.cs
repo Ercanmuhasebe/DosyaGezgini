@@ -796,6 +796,7 @@ internal sealed class FileExplorerStarter : Form
         developmentPage = new TabPage("Geliştirme");
         var settingsPage = new TabPage("Ayarlar");
         tabs.Dock = DockStyle.Fill;
+        StyleTabs(tabs);
         tabs.TabPages.Add(explorerPage);
         tabs.TabPages.Add(shortcutsPage);
         tabs.TabPages.Add(historyPage);
@@ -6750,6 +6751,40 @@ internal sealed class FileExplorerStarter : Form
         foreach (TabPage page in tabs.TabPages) page.BackColor = colors.Base;
     }
 
+    private static void StyleTabs(TabControl control)
+    {
+        control.DrawMode = TabDrawMode.OwnerDrawFixed;
+        control.SizeMode = TabSizeMode.Normal;
+        control.Padding = new Point(10, 3);
+        control.ItemSize = new Size(0, 24);
+        control.DrawItem += (sender, e) =>
+        {
+            var tabs = (TabControl)sender;
+            if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
+            bool selected = e.Index == tabs.SelectedIndex;
+            Rectangle bounds = tabs.GetTabRect(e.Index);
+            bounds.Inflate(-2, -3);
+            if (bounds.Width <= 2 || bounds.Height <= 2) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int diameter = Math.Min(bounds.Height, bounds.Width);
+            using (var path = new GraphicsPath())
+            using (var fill = new SolidBrush(selected ? Color.FromArgb(47, 111, 196) : Color.FromArgb(228, 235, 243)))
+            using (var border = new Pen(selected ? Color.FromArgb(35, 91, 164) : Color.FromArgb(193, 207, 224)))
+            using (var font = new Font(tabs.Font, selected ? FontStyle.Bold : FontStyle.Regular))
+            {
+                path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 90, 180);
+                path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 180);
+                path.CloseFigure();
+                e.Graphics.FillPath(fill, path);
+                e.Graphics.DrawPath(border, path);
+                TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, font, bounds,
+                    selected ? Color.White : Color.FromArgb(30, 52, 79),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            }
+        };
+        control.SelectedIndexChanged += (sender, e) => control.Invalidate();
+    }
+
     private void ApplyThemeToControls(Control parent, ThemeColors colors)
     {
         foreach (Control control in parent.Controls)
@@ -7032,6 +7067,7 @@ internal sealed class FileExplorerStarter : Form
     {
         page.BackColor = Color.FromArgb(244, 247, 251);
         var mediaTabs = new TabControl { Dock = DockStyle.Fill };
+        StyleTabs(mediaTabs);
         var newsPage = new TabPage("Haber başlıkları") { BackColor = Color.White };
         var worldNewsPage = new TabPage("Yabancı haberler") { BackColor = Color.White };
         var sitesPage = new TabPage("Siteler") { BackColor = Color.FromArgb(244, 247, 251) };
@@ -8495,6 +8531,7 @@ internal sealed class FileExplorerStarter : Form
         explorerWorkspace.Dock = DockStyle.Fill;
         var tabStrip = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = Color.FromArgb(246, 248, 251) };
         folderTabs.Dock = DockStyle.Fill;
+        StyleTabs(folderTabs);
         folderTabs.HotTrack = true;
         folderTabs.SizeMode = TabSizeMode.Normal;
         folderTabs.AllowDrop = true;
