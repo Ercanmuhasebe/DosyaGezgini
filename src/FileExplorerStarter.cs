@@ -6065,7 +6065,7 @@ internal sealed class FileExplorerStarter : Form
         try
         {
             int value;
-            if (File.Exists(themeFile) && Int32.TryParse(File.ReadAllText(themeFile).Trim(), out value) && value >= 0 && value <= 5)
+            if (File.Exists(themeFile) && Int32.TryParse(File.ReadAllText(themeFile).Trim(), out value) && value >= 0 && value <= 7)
                 return value;
         }
         catch { }
@@ -6883,6 +6883,14 @@ internal sealed class FileExplorerStarter : Form
                 return new ThemeColors(Color.FromArgb(224, 248, 246), Color.FromArgb(242, 255, 253),
                     Color.FromArgb(174, 221, 215), Color.FromArgb(198, 244, 236), Color.FromArgb(84, 171, 157),
                     Color.FromArgb(18, 66, 62), Color.FromArgb(57, 119, 111));
+            if (index == 6)
+                return new ThemeColors(Color.FromArgb(255, 211, 168), Color.FromArgb(255, 249, 240),
+                    Color.FromArgb(241, 193, 151), Color.FromArgb(255, 214, 176), Color.FromArgb(189, 112, 57),
+                    Color.FromArgb(76, 40, 19), Color.FromArgb(120, 72, 39));
+            if (index == 7)
+                return new ThemeColors(Color.FromArgb(248, 201, 219), Color.FromArgb(255, 249, 251),
+                    Color.FromArgb(237, 193, 210), Color.FromArgb(255, 214, 229), Color.FromArgb(190, 105, 138),
+                    Color.FromArgb(78, 33, 51), Color.FromArgb(128, 71, 95));
             return new ThemeColors(Color.FromArgb(246, 248, 251), Color.White,
                 Color.FromArgb(226, 231, 238), Color.FromArgb(239, 245, 255), Color.FromArgb(202, 212, 225),
                 Color.FromArgb(38, 51, 70), Color.FromArgb(82, 94, 112));
@@ -10243,12 +10251,12 @@ internal sealed class FileExplorerStarter : Form
             Location = new Point(28, 20),
             Font = new Font("Segoe UI Semibold", 15F)
         };
-        var themeLabel = new Label { Text = "Tema", AutoSize = true, Location = new Point(30, 67) };
+        var themeLabel = new Label { Text = "Zemin rengi / tema", AutoSize = true, Location = new Point(30, 67) };
         themeSelector.DropDownStyle = ComboBoxStyle.DropDownList;
         themeSelector.SetBounds(30, 91, 190, 30);
         themeSelector.Items.AddRange(new object[]
         {
-            "Mavi tema", "Yeşil tema", "Siyah tema", "Mor gece", "Mercan", "Turkuaz"
+            "Mavi tema", "Yeşil tema", "Siyah tema", "Mor gece", "Mercan", "Turkuaz", "Kavuniçi", "Pembe"
         });
         themeSelector.SelectedIndex = LoadThemeIndex();
         themeSelector.SelectedIndexChanged += (s, e) =>
