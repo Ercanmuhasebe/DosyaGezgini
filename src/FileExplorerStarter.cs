@@ -25,6 +25,8 @@ using System.Reflection;
 using System.Web.Script.Serialization;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 internal sealed class FileExplorerStarter : Form
 {
@@ -32,6 +34,7 @@ internal sealed class FileExplorerStarter : Form
     [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "FindFirstFileW")]
     private static extern IntPtr FindFirstFileNative(string fileName, out Win32FindData findData);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr LoadLibrary(string path);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool FindClose(IntPtr findHandle);
     private const int ShowAppHotKeyId = 0x4D31;
     private const uint ModWin = 0x0008, ModAlt = 0x0001;
@@ -133,6 +136,10 @@ internal sealed class FileExplorerStarter : Form
     private bool syncProfilePendingSave;
     private SyncWorkspaceProfile activeSyncProfile;
     private bool syncFullScreen;
+    private bool mainFullScreen;
+    private FormBorderStyle mainPreviousBorderStyle;
+    private FormWindowState mainPreviousWindowState;
+    private Rectangle mainPreviousBounds;
     private Panel mainHeader;
     private FormBorderStyle syncPreviousBorderStyle;
     private FormWindowState syncPreviousWindowState;
@@ -157,6 +164,7 @@ internal sealed class FileExplorerStarter : Form
     private TabPage workspacesPage;
     private TabPage developmentPage;
     private TabPage mediaPage;
+    private TabPage webPage;
     private readonly TextBox mediaApiKeyBox = new TextBox();
     private readonly RichTextBox mediaResearchOutput = new RichTextBox();
     private readonly Label mediaResearchStatus = new Label();
@@ -522,6 +530,8 @@ internal sealed class FileExplorerStarter : Form
         string assemblyName = args.Name.Split(',')[0];
         string resourceName = null;
         if (String.Equals(assemblyName, "PdfSharp-gdi", StringComparison.OrdinalIgnoreCase)) resourceName = "PdfSharp-gdi.dll";
+        else if (String.Equals(assemblyName, "Microsoft.Web.WebView2.Core", StringComparison.OrdinalIgnoreCase)) resourceName = "Microsoft.Web.WebView2.Core.dll";
+        else if (String.Equals(assemblyName, "Microsoft.Web.WebView2.WinForms", StringComparison.OrdinalIgnoreCase)) resourceName = "Microsoft.Web.WebView2.WinForms.dll";
         else if (String.Equals(assemblyName, "System.Runtime.WindowsRuntime", StringComparison.OrdinalIgnoreCase)) resourceName = "System.Runtime.WindowsRuntime.dll";
         else if (String.Equals(assemblyName, "System.Runtime.InteropServices.WindowsRuntime", StringComparison.OrdinalIgnoreCase)) resourceName = "System.Runtime.InteropServices.WindowsRuntime.dll";
         if (resourceName == null) return null;
@@ -792,6 +802,7 @@ internal sealed class FileExplorerStarter : Form
         var historyPage = new TabPage("Geçmiş");
         var searchPage = new TabPage("Arama");
         mediaPage = new TabPage("Medya");
+        webPage = new TabPage("Web");
         transferPage = new TabPage("Çiftli İşlem");
         syncPage = new TabPage("Senkronize");
         workspacesPage = new TabPage("İş Klasörleri");
@@ -804,6 +815,8 @@ internal sealed class FileExplorerStarter : Form
         tabs.TabPages.Add(historyPage);
         tabs.TabPages.Add(searchPage);
         tabs.TabPages.Add(mediaPage);
+        tabs.TabPages.Add(webPage);
+        InitializeWebPage(webPage);
         tabs.TabPages.Add(transferPage);
         tabs.TabPages.Add(syncPage);
         tabs.TabPages.Add(workspacesPage);
@@ -1539,15 +1552,16 @@ internal sealed class FileExplorerStarter : Form
         KeyPreview = true;
         KeyDown += (s, e) =>
         {
-            if (e.KeyCode == Keys.Escape && syncFullScreen)
+            if (e.KeyCode == Keys.Escape && (syncFullScreen || mainFullScreen))
             {
-                ToggleSyncFullScreen(false);
+                if (syncFullScreen) ToggleSyncFullScreen(false); else ToggleMainFullScreen(false);
                 e.Handled = true;
                 e.SuppressKeyPress = true;
             }
-            else if (e.KeyCode == Keys.F11 && (syncFullScreen || tabs.SelectedTab == syncPage))
+            else if (e.KeyCode == Keys.F11)
             {
-                ToggleSyncFullScreen(!syncFullScreen);
+                if (syncFullScreen || (!mainFullScreen && tabs.SelectedTab == syncPage)) ToggleSyncFullScreen(!syncFullScreen);
+                else ToggleMainFullScreen(!mainFullScreen);
                 e.Handled = true;
                 e.SuppressKeyPress = true;
             }
@@ -1559,13 +1573,14 @@ internal sealed class FileExplorerStarter : Form
             }
             else if (e.Control && e.KeyCode == Keys.T)
             {
-                CreateFolderTab(currentPath);
+                if (tabs.SelectedTab == webPage) AddWebTab("https://www.google.com/"); else CreateFolderTab(currentPath);
                 e.Handled = true;
                 e.SuppressKeyPress = true;
             }
             else if (e.Control && e.KeyCode == Keys.W)
             {
-                CloseFolderTab(folderTabs.SelectedTab);
+                if (tabs.SelectedTab == webPage) { TabPage selected = webTabs.SelectedTab; if (selected != null) { webTabs.TabPages.Remove(selected); selected.Dispose(); if (webTabs.TabCount == 0) AddWebTab("https://www.google.com/"); } }
+                else CloseFolderTab(folderTabs.SelectedTab);
                 e.Handled = true;
                 e.SuppressKeyPress = true;
             }
@@ -1640,6 +1655,8 @@ internal sealed class FileExplorerStarter : Form
                 return;
             }
             if (!exitRequested) exitRequested = true;
+            if (syncFullScreen) ToggleSyncFullScreen(false);
+            if (mainFullScreen) ToggleMainFullScreen(false);
             if (currentFolderWatcher != null) { currentFolderWatcher.EnableRaisingEvents = false; currentFolderWatcher.Dispose(); currentFolderWatcher = null; }
             DisposeTransferPaneWatcher(transferLeftPane);
             DisposeTransferPaneWatcher(transferRightPane);
@@ -2743,8 +2760,32 @@ internal sealed class FileExplorerStarter : Form
         return "\"" + (value ?? String.Empty).Replace("\"", "\"\"") + "\"";
     }
 
+    private void ToggleMainFullScreen(bool enter)
+    {
+        if (mainFullScreen == enter) return;
+        if (enter)
+        {
+            mainPreviousWindowState = WindowState;
+            mainPreviousBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            mainPreviousBorderStyle = FormBorderStyle;
+            Rectangle screen = Screen.FromControl(this).Bounds;
+            mainFullScreen = true;
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = screen;
+        }
+        else
+        {
+            FormBorderStyle = mainPreviousBorderStyle;
+            Bounds = mainPreviousBounds;
+            WindowState = mainPreviousWindowState;
+            mainFullScreen = false;
+        }
+    }
+
     private void ToggleSyncFullScreen(bool enter)
     {
+        if (enter && mainFullScreen) ToggleMainFullScreen(false);
         if (enter == syncFullScreen || syncPage == null || syncPageContent == null) return;
         try
         {
@@ -7092,6 +7133,126 @@ internal sealed class FileExplorerStarter : Form
             if (e.UserState is string) status.Text = (string)e.UserState;
         };
         searchWorker.RunWorkerCompleted += SearchWorkerCompleted;
+    }
+
+    private readonly TabControl webTabs = new TabControl();
+    private readonly TextBox webAddress = new TextBox();
+    private readonly Button webBack = new Button(), webForward = new Button(), webReload = new Button();
+    private readonly string webFavoritesFile = ComputerSettingPath("web-favorites.txt");
+    private bool webStarted;
+    private static IntPtr webLoaderHandle;
+
+    private void InitializeWebPage(TabPage page)
+    {
+        var bar = new Panel { Dock = DockStyle.Top, Height = 38 };
+        webBack.Text = "←"; webBack.SetBounds(4, 5, 34, 27);
+        webForward.Text = "→"; webForward.SetBounds(40, 5, 34, 27);
+        webReload.Text = "↻"; webReload.SetBounds(76, 5, 34, 27);
+        var add = new Button { Text = "+", Width = 32, Height = 27, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        var close = new Button { Text = "×", Width = 32, Height = 27, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        var favorite = new Button { Text = "☆", Width = 32, Height = 27, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        var favorites = new Button { Text = "Favoriler", Width = 70, Height = 27, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        webAddress.SetBounds(114, 7, 300, 24); webAddress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        Action layout = () => { favorites.SetBounds(bar.ClientSize.Width - 74, 5, 70, 27); favorite.SetBounds(favorites.Left - 34, 5, 32, 27); close.SetBounds(favorite.Left - 34, 5, 32, 27); add.SetBounds(close.Left - 34, 5, 32, 27); webAddress.Width = Math.Max(40, add.Left - webAddress.Left - 4); };
+        bar.Resize += (s, e) => layout();
+        bar.Controls.AddRange(new Control[] { webBack, webForward, webReload, webAddress, add, close, favorite, favorites });
+        webTabs.Dock = DockStyle.Fill;
+        StyleTabs(webTabs);
+        page.Controls.Add(webTabs); page.Controls.Add(bar);
+        layout();
+        tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedTab == webPage && !webStarted) { webStarted = true; AddWebTab("https://www.google.com/"); } };
+        webTabs.SelectedIndexChanged += (s, e) => RefreshWebToolbar();
+        webAddress.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { NavigateWebAddress(); e.SuppressKeyPress = true; } };
+        webBack.Click += (s, e) => { var view = CurrentWebView(); if (view != null && view.CanGoBack) view.GoBack(); };
+        webForward.Click += (s, e) => { var view = CurrentWebView(); if (view != null && view.CanGoForward) view.GoForward(); };
+        webReload.Click += (s, e) => { var view = CurrentWebView(); if (view != null && view.CoreWebView2 != null) view.Reload(); };
+        add.Click += (s, e) => AddWebTab("https://www.google.com/");
+        close.Click += (s, e) => { var selected = webTabs.SelectedTab; if (selected == null) return; webTabs.TabPages.Remove(selected); selected.Dispose(); if (webTabs.TabCount == 0) AddWebTab("https://www.google.com/"); };
+        favorite.Click += (s, e) => SaveWebFavorite();
+        favorites.Click += (s, e) => ShowWebFavorites(favorites);
+    }
+
+    private WebView2 CurrentWebView()
+    {
+        return webTabs.SelectedTab == null ? null : webTabs.SelectedTab.Tag as WebView2;
+    }
+
+    private static void EnsureWebLoader()
+    {
+        if (webLoaderHandle != IntPtr.Zero) return;
+        string directory = Path.Combine(Path.GetTempPath(), "DosyaGezgini-WebView2-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "WebView2Loader.dll");
+        using (Stream source = Assembly.GetExecutingAssembly().GetManifestResourceStream("WebView2Loader.dll"))
+        using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        { if (source == null) throw new FileNotFoundException("WebView2 bileşeni bulunamadı."); source.CopyTo(output); }
+        webLoaderHandle = LoadLibrary(path);
+        if (webLoaderHandle == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    private async void AddWebTab(string url)
+    {
+        var page = new TabPage("Yeni sekme");
+        var view = new WebView2 { Dock = DockStyle.Fill };
+        page.Tag = view; page.Controls.Add(view); webTabs.TabPages.Add(page); webTabs.SelectedTab = page;
+        try
+        {
+            EnsureWebLoader();
+            string dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DosyaGezgini", "WebView2");
+            var environment = await CoreWebView2Environment.CreateAsync(null, dataDirectory);
+            await view.EnsureCoreWebView2Async(environment);
+            view.CoreWebView2.NewWindowRequested += (s, e) => { e.Handled = true; AddWebTab(e.Uri); };
+            view.CoreWebView2.DocumentTitleChanged += (s, e) => { if (!page.IsDisposed) page.Text = String.IsNullOrWhiteSpace(view.CoreWebView2.DocumentTitle) ? "Web" : view.CoreWebView2.DocumentTitle; };
+            view.CoreWebView2.HistoryChanged += (s, e) => RefreshWebToolbar();
+            view.SourceChanged += (s, e) => RefreshWebToolbar();
+            string keyToken = Guid.NewGuid().ToString("N");
+            await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("document.addEventListener('keydown',function(e){if(!e.isTrusted)return;if(e.key==='F11'){e.preventDefault();window.chrome.webview.postMessage('" + keyToken + ":full');}else if(e.key==='Escape'){window.chrome.webview.postMessage('" + keyToken + ":exit');}},true);");
+            view.CoreWebView2.WebMessageReceived += (s, e) =>
+            {
+                string message;
+                try { message = e.TryGetWebMessageAsString(); } catch { return; }
+                if (message == keyToken + ":full") ToggleMainFullScreen(!mainFullScreen);
+                else if (message == keyToken + ":exit" && mainFullScreen) ToggleMainFullScreen(false);
+            };
+            view.CoreWebView2.Navigate(url);
+            RefreshWebToolbar();
+        }
+        catch (Exception ex) { page.Controls.Remove(view); view.Dispose(); page.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Web sekmesi açılamadı. Microsoft Edge WebView2 Runtime kurulumunu kontrol edin.\r\n\r\n" + ex.Message }); }
+    }
+
+    private void RefreshWebToolbar()
+    {
+        var view = CurrentWebView();
+        webAddress.Text = view == null || view.Source == null ? String.Empty : view.Source.ToString();
+        webBack.Enabled = view != null && view.CanGoBack;
+        webForward.Enabled = view != null && view.CanGoForward;
+        webReload.Enabled = view != null && view.CoreWebView2 != null;
+    }
+
+    private void NavigateWebAddress()
+    {
+        var view = CurrentWebView(); if (view == null || view.CoreWebView2 == null) return;
+        string value = webAddress.Text.Trim(); Uri uri;
+        if (value.Length == 0) return;
+        if (!value.Contains(" ") && !value.Contains("://") && (value.Contains(".") || value.Equals("localhost", StringComparison.OrdinalIgnoreCase))) value = "https://" + value;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https")) value = "https://www.google.com/search?q=" + Uri.EscapeDataString(value);
+        view.CoreWebView2.Navigate(value);
+    }
+
+    private void SaveWebFavorite()
+    {
+        var view = CurrentWebView(); if (view == null || view.Source == null || (view.Source.Scheme != "http" && view.Source.Scheme != "https")) return;
+        try { Directory.CreateDirectory(Path.GetDirectoryName(webFavoritesFile)); var entries = File.Exists(webFavoritesFile) ? File.ReadAllLines(webFavoritesFile).ToList() : new List<string>(); string url = view.Source.ToString(); if (!entries.Contains(url)) { entries.Add(url); File.WriteAllLines(webFavoritesFile, entries.ToArray()); } status.Text = "Web adresi favorilere eklendi."; }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Favoriler", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+    }
+
+    private void ShowWebFavorites(Control button)
+    {
+        var menu = new ContextMenuStrip();
+        try { if (File.Exists(webFavoritesFile)) foreach (string value in File.ReadAllLines(webFavoritesFile)) { Uri uri; if (!Uri.TryCreate(value, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https")) continue; string url = value; menu.Items.Add(url).Click += (s, e) => { var view = CurrentWebView(); if (view != null && view.CoreWebView2 != null) view.CoreWebView2.Navigate(url); }; } }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Favoriler", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        if (menu.Items.Count == 0) menu.Items.Add("Henüz favori yok").Enabled = false;
+        menu.Closed += (s, e) => menu.Dispose(); menu.Show(button, new Point(0, button.Height));
     }
 
     private void InitializeMediaPage(TabPage page)
